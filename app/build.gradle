@@ -1,0 +1,79 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'ir.ahramit.app'
+    compileSdk 36
+    ndkVersion '27.0.12077973'
+
+    defaultConfig {
+        applicationId "ir.ahramit.app"
+        minSdk 23
+        targetSdk 36
+        versionCode 6
+        versionName "0.2.0"
+
+        // ARM64 for current phones; ARMv7 keeps compatibility with older 32-bit Android phones.
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    // Produce a separate APK for each CPU architecture. This avoids combining
+    // two native Rust engines in one download and helps keep each APK below 100 MB.
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a'
+            universalApk false
+        }
+    }
+
+    // "core" ships no models (import them from storage); "full" bundles the packs.
+    flavorDimensions 'bundle'
+    productFlavors {
+        core {
+            dimension 'bundle'
+            applicationIdSuffix '.core'
+            versionNameSuffix '-core'
+        }
+        full {
+            dimension 'bundle'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    externalNativeBuild {
+        cmake {
+            path "src/main/cpp/CMakeLists.txt"
+            version "3.22.1"
+        }
+    }
+
+    // Keep the model packs uncompressed: one less decompression pass on first run.
+    androidResources {
+        noCompress 'tzf', 'bin', 'onnx'
+    }
+
+    packaging {
+        jniLibs {
+            // Extract libtinyasr_jni.so to the lib dir; System.loadLibrary finds it there.
+            useLegacyPackaging = true
+        }
+    }
+}
