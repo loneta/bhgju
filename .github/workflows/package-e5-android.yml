@@ -1,0 +1,152 @@
+name: ahramit-e5-android-model-package
+
+on:
+  workflow_dispatch:
+    inputs:
+      comparison_run_id:
+        description: "Selected INT8 comparison run"
+        required: true
+        default: "52698683584"
+      export_run_id:
+        description: "Original export run containing tokenizer"
+        required: true
+        default: "52696453265"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download selected INT8 model
+        uses: actions/download-artifact@v4
+        with:
+          name: ahramit-e5-quantization-comparison
+          path: comparison
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.comparison_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download original tokenizer and model config
+        uses: actions/download-artifact@v4
+        with:
+          name: ahramit-e5-onnx-int8-experiment
+          path: original
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.export_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Assemble verified offline Android model pack
+        run: |
+          python - <<'PY'
+          import json, hashlib, shutil
+          from pathlib import Path
+
+          comparison = Path("comparison")
+          original = Path("original")
+          output = Path("android-model")
+
+          report_path = next(comparison.rglob("quantization_comparison.json"))
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+
+          if report["best_candidate"] != "int8_per_tensor":
+              raise SystemExit("Selected model is not int8_per_tensor.")
+
+          if report["best_candidate_accuracy"] != 1.0:
+              raise SystemExit("Selected model did not reach 100% pilot accuracy.")
+
+          model = next(comparison.rglob("candidate_int8.onnx"))
+          tokenizer = next(original.rglob("tokenizer.json"))
+          config = next(original.rglob("ahramit_model_config.json"))
+
+          if not model.is_file() or model.stat().st_size < 10_000_000:
+              raise SystemExit("INT8 model is missing or unexpectedly small.")
+
+          if not tokenizer.is_file() or tokenizer.stat().st_size < 100_000:
+              raise SystemExit("Tokenizer file is missing or unexpectedly small.")
+
+          tokenizer_data = json.loads(tokenizer.read_text(encoding="utf-8"))
+
+          def component_type(value):
+              if isinstance(value, dict):
+                  result = [value.get("type")] if value.get("type") else []
+                  for child in value.values():
+                      result.extend(component_type(child))
+                  return result
+              if isinstance(value, list):
+                  result = []
+                  for child in value:
+                      result.extend(component_type(child))
+                  return result
+              return []
+
+          output.mkdir(parents=True, exist_ok=True)
+          shutil.copy2(model, output / "ahramit_e5_multitask.onnx")
+          shutil.copy2(tokenizer, output / "tokenizer.json")
+          shutil.copy2(config, output / "ahramit_model_config.json")
+
+          def sha256(path):
+              digest = hashlib.sha256()
+              with path.open("rb") as f:
+                  for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              return digest.hexdigest()
+
+          files = {}
+          for name in (
+              "ahramit_e5_multitask.onnx",
+              "tokenizer.json",
+              "ahramit_model_config.json"
+          ):
+              path = output / name
+              files[name] = {
+                  "size_bytes": path.stat().st_size,
+                  "sha256": sha256(path)
+              }
+
+          manifest = {
+              "name": "Ahramit E5 Offline Brain",
+              "format": "ONNX",
+              "quantization": "INT8 per-tensor",
+              "source_model": report["fp32_baseline"],
+              "pilot_dev_examples": report["dev_examples"],
+              "pilot_accuracy": report["best_candidate_accuracy"],
+              "tokenizer_model_type": tokenizer_data.get("model", {}).get("type"),
+              "tokenizer_components": {
+                  key: component_type(tokenizer_data.get(key))
+                  for key in ("normalizer", "pre_tokenizer", "post_processor", "model")
+              },
+              "max_length": 192,
+              "input_prefix": "query: ",
+              "files": files,
+              "approved_for_final_release": False
+          }
+
+          (output / "model_manifest.json").write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8"
+          )
+
+          print("===== ANDROID MODEL PACKAGE =====")
+          print("Selected:", report["best_candidate"])
+          print("Pilot accuracy:", report["best_candidate_accuracy"])
+          print("Tokenizer model:", manifest["tokenizer_model_type"])
+          print("Tokenizer components:", manifest["tokenizer_components"])
+
+          for name, info in files.items():
+              print(name, round(info["size_bytes"] / 1048576, 2), "MB")
+              print("SHA256:", info["sha256"])
+
+          print("MODEL PACKAGE READY")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ahramit-e5-android-model
+          path: android-model/
+          if-no-files-found: error
+          retention-days: 90
