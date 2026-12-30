@@ -1,0 +1,222 @@
+name: ahramit-e5-tokenizer-android-validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      package_run_id:
+        description: "E5 model package run"
+        required: true
+        default: "52701914082"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v4
+
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          target: aarch64-linux-android, armv7-linux-androideabi
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.0.12077973"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ahramit-e5-android-model
+          path: model
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.package_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install reference tokenizer
+        run: python -m pip install "tokenizers==0.22.2"
+
+      - name: Create Rust tokenizer test
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/tokenizer-smoke/src"
+
+          cat > "$RUNNER_TEMP/tokenizer-smoke/Cargo.toml" <<'TOML'
+          [package]
+          name = "ahramit-tokenizer-smoke"
+          version = "0.1.0"
+          edition = "2021"
+
+          [lib]
+          crate-type = ["staticlib"]
+
+          [[bin]]
+          name = "tokenizer-smoke"
+          path = "src/main.rs"
+
+          [dependencies]
+          tokenizers = { version = "=0.22.2", default-features = false, features = ["fancy-regex"] }
+          serde = { version = "1", features = ["derive"] }
+          serde_json = "1"
+          TOML
+
+          cat > "$RUNNER_TEMP/tokenizer-smoke/src/lib.rs" <<'RUST'
+          use serde::Serialize;
+          use tokenizers::tokenizer::Tokenizer;
+
+          #[derive(Serialize)]
+          pub struct Sample {
+              pub text: String,
+              pub input_ids: Vec<u32>,
+              pub attention_mask: Vec<u32>,
+          }
+
+          #[derive(Serialize)]
+          pub struct Report {
+              pub vocab_size: usize,
+              pub samples: Vec<Sample>,
+          }
+
+          pub fn tokenize(path: &str, texts: &[String]) -> Result<Report, String> {
+              let tokenizer = Tokenizer::from_file(path)
+                  .map_err(|e| format!("Tokenizer load failed: {e}"))?;
+
+              let vocab_size = tokenizer.get_vocab_size(true);
+              let mut samples = Vec::new();
+
+              for text in texts {
+                  let input = format!("query: {text}");
+                  let encoding = tokenizer.encode(input, true)
+                      .map_err(|e| format!("Encoding failed: {e}"))?;
+
+                  if encoding.get_ids().len() > 192 {
+                      return Err("Sample exceeded model max_length".into());
+                  }
+
+                  samples.push(Sample {
+                      text: text.clone(),
+                      input_ids: encoding.get_ids().to_vec(),
+                      attention_mask: encoding.get_attention_mask().to_vec(),
+                  });
+              }
+
+              Ok(Report { vocab_size, samples })
+          }
+          RUST
+
+          cat > "$RUNNER_TEMP/tokenizer-smoke/src/main.rs" <<'RUST'
+          use std::{env, fs};
+          use ahramit_tokenizer_smoke::tokenize;
+
+          fn main() {
+              let args: Vec<String> = env::args().collect();
+              let texts = vec![
+                  "برای چند ساعت آینده‌م ترتیب کارها رو مشخص کن".to_string(),
+                  "برای پنجشنبه آماده کردن مدارک رو ثبت کن".to_string(),
+                  "کارهای تا پایان هفته رو زمان‌بندی کن".to_string(),
+                  "درخواست کاربر: برای عکاسی محصول چه کاری انجام بدم؟\nعلایق کاربر: عکاسی و تدوین\nکار پیشنهادی: انتخاب و اصلاح تصاویر محصولات".to_string(),
+              ];
+
+              let report = tokenize(&args[1], &texts).unwrap();
+              fs::write(
+                  &args[2],
+                  serde_json::to_string_pretty(&report).unwrap()
+              ).unwrap();
+
+              println!("RUST TOKENIZER VOCAB: {}", report.vocab_size);
+              println!("RUST TOKENIZER SAMPLES: {}", report.samples.len());
+          }
+          RUST
+
+      - name: Compare Python and Rust tokenization
+        shell: bash
+        run: |
+          set -euo pipefail
+          MODEL_TOKENIZER="$(find model -name tokenizer.json -print -quit)"
+          test -n "$MODEL_TOKENIZER"
+
+          mkdir -p validation
+          cd "$RUNNER_TEMP/tokenizer-smoke"
+
+          cargo run --release --bin tokenizer-smoke -- \
+            "$GITHUB_WORKSPACE/$MODEL_TOKENIZER" \
+            "$GITHUB_WORKSPACE/validation/rust-tokens.json"
+
+          cd "$GITHUB_WORKSPACE"
+          python - <<'PY'
+          import json
+          import tokenizers
+          from pathlib import Path
+
+          model = next(Path("model").rglob("tokenizer.json"))
+          rust = json.loads(Path("validation/rust-tokens.json").read_text())
+          tokenizer = tokenizers.Tokenizer.from_file(str(model))
+
+          errors = []
+          for i, sample in enumerate(rust["samples"]):
+              encoded = tokenizer.encode("query: " + sample["text"])
+              ids = encoded.ids
+              mask = encoded.attention_mask
+
+              if ids != sample["input_ids"] or mask != sample["attention_mask"]:
+                  errors.append(i)
+
+          print("PYTHON TOKENIZERS VERSION:", tokenizers.__version__)
+          print("TOKENIZER VOCAB SIZE:", rust["vocab_size"])
+          print("SAMPLE COUNT:", len(rust["samples"]))
+          print("PYTHON/RUST TOKEN MATCH:", len(errors) == 0)
+
+          if errors:
+              raise SystemExit(f"Tokenizer mismatch at samples: {errors}")
+
+          Path("validation/tokenizer-report.json").write_text(
+              json.dumps({
+                  "tokenizers_version": tokenizers.__version__,
+                  "vocab_size": rust["vocab_size"],
+                  "sample_count": len(rust["samples"]),
+                  "all_token_ids_and_masks_match": True
+              }, ensure_ascii=False, indent=2) + "\n"
+          )
+          PY
+
+      - name: Cross-compile tokenizer for Android ARM
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/tokenizer-smoke"
+
+          NDK="$ANDROID_HOME/ndk/27.0.12077973"
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android23-clang"
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$BIN/armv7a-linux-androideabi23-clang"
+
+          cargo build --release --lib --target aarch64-linux-android
+          cargo build --release --lib --target armv7-linux-androideabi
+
+          mkdir -p "$GITHUB_WORKSPACE/validation/android-libs"
+          cp target/aarch64-linux-android/release/libahramit_tokenizer_smoke.a \
+            "$GITHUB_WORKSPACE/validation/android-libs/"
+          cp target/armv7-linux-androideabi/release/libahramit_tokenizer_smoke.a \
+            "$GITHUB_WORKSPACE/validation/android-libs/"
+
+          ls -lh "$GITHUB_WORKSPACE/validation/android-libs/"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ahramit-e5-tokenizer-validation
+          path: validation/
+          if-no-files-found: error
+          retention-days: 14
