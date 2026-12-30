@@ -36,6 +36,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 import java.util.UUID
@@ -298,17 +299,29 @@ class AhramitActivity : Activity() {
             try { consumeSpeechEvents(AhramitNative.nativeSessionFinish(session)) }
             finally { AhramitNative.nativeSessionFree(session); if (voiceSession == session) voiceSession = 0L }
             val text = committedText.toString().trim()
-            val parsedJson = if (text.isNotEmpty()) runCatching { AhramitNative.nativeParseTask(text) }.getOrNull() else null
+            val parsedJson = if (text.isNotEmpty()) runCatching {
+                AhramitNative.nativeParseTask(text)
+            }.getOrNull() else null
+
+            val isSuggestion = runCatching {
+                JSONObject(parsedJson ?: "{}").optString("intent") == "suggest_now"
+            }.getOrDefault(false)
+
+            // Run planner off the UI thread; all profile/task data remains local.
+            val plannerJson = if (isSuggestion) runCatching {
+                AhramitNative.nativeRecommend(buildPlannerRequest(text).toString())
+            }.getOrNull() else null
             ui.post {
                 if (!isFinishing && ::voiceStatus.isInitialized) {
                     if (text.isEmpty()) {
                         voiceStatus.text = "گفتاری تشخیص داده نشد؛ دوباره امتحان کن"
                     } else {
-                        val result = applyVoiceIntent(text, parsedJson)
+                        val result = applyVoiceIntent(text, parsedJson, plannerJson)
                         voiceStatus.text = when (result) {
                             "task" -> if (automatic) "کار ثبت شد ✓" else "انجام شد ✓"
                             "plan_today" -> "برنامه امروز آماده نمایش است ✓"
                             "plan_week" -> "برنامه این هفته آماده نمایش است ✓"
+                            "suggest_now" -> "پیشنهاد آماده شد ✓"
                             "create_category" -> "دسته‌بندی ساخته شد ✓"
                             else -> "گفتار دریافت شد ✓"
                         }
@@ -318,7 +331,70 @@ class AhramitActivity : Activity() {
         }
     }
 
-    private fun applyVoiceIntent(originalText: String, json: String?): String {
+private fun buildPlannerRequest(query: String): JSONObject {
+        val nowMillis = System.currentTimeMillis()
+        val now = PersianCalendar.calendar(nowMillis)
+        val todayStart = PersianCalendar.startOfDay(nowMillis)
+        val categories = repository.categories().associate { it.id to it.name }
+        val taskArray = JSONArray()
+
+        val activeTasks = repository.tasks()
+            .filter { it.state == AhramitTaskState.ACTIVE }
+            .sortedBy { it.dueAtMillis }
+            .take(200)
+
+        activeTasks.forEach { task ->
+            val taskDayStart = PersianCalendar.startOfDay(task.dueAtMillis)
+            val dayOffset = ((taskDayStart - todayStart) / 86_400_000L)
+                .toInt().coerceIn(-365, 365)
+            val item = JSONObject().apply {
+                put("id", task.id)
+                put("title", task.title)
+                put("description", task.description)
+                put("state", task.state.name)
+                put("hasTime", task.hasTime)
+                put("dueDayOffset", dayOffset)
+                put("durationMinutes", task.durationMinutes ?: JSONObject.NULL)
+                put("categoryName", categories[task.categoryId] ?: "")
+            }
+
+            if (task.hasTime) {
+                val due = PersianCalendar.calendar(task.dueAtMillis)
+                item.put(
+                    "dueMinuteOfDay",
+                    due.get(Calendar.HOUR_OF_DAY) * 60 + due.get(Calendar.MINUTE)
+                )
+            }
+            taskArray.put(item)
+        }
+
+        val storedProfile = repository.profile()
+        val profile = JSONObject().apply {
+            put("name", storedProfile.optString("name", ""))
+            put("age", storedProfile.optString("age", ""))
+            put("interests", storedProfile.optString("interests", ""))
+            put("experience", storedProfile.optString("experience", ""))
+            put("boundaries", storedProfile.optString("boundaries", ""))
+            put("extra", storedProfile.optString("extra", ""))
+        }
+
+        return JSONObject().apply {
+            put("query", query)
+            put("profile", profile)
+            put(
+                "nowMinuteOfDay",
+                now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+            )
+            put("tasks", taskArray)
+        }
+    }
+
+    private fun applyVoiceIntent(
+        originalText: String,
+        json: String?,
+        plannerJson: String? = null
+    ): String {
+
         val parsed = runCatching { JSONObject(json ?: "{}") }.getOrElse { JSONObject() }
         val intent = parsed.optString("intent", "task")
         when (intent) {
@@ -346,8 +422,35 @@ class AhramitActivity : Activity() {
                 return intent
             }
             "suggest_now" -> {
-                val next = repository.tasks().firstOrNull { it.state == AhramitTaskState.ACTIVE }
-                toast(if (next == null) "فعلاً کاری برای پیشنهاد ندارم؛ یک کار ثبت کن" else "پیشنهاد بعدی: ${next.title}")
+                val recommendation = runCatching {
+                    JSONObject(plannerJson ?: "{}")
+                }.getOrElse { JSONObject() }
+
+                val reason = recommendation.optString("reason", "")
+                val taskId = recommendation.optString("recommendTaskId", "")
+                    .takeIf { it.isNotBlank() && it != "null" }
+
+                when {
+                    reason == "profile_boundary" ->
+                        toast("طبق خط قرمزی که در پروفایلت ثبت کردی، الان کاری پیشنهاد نمی‌کنم.")
+
+                    reason == "no_active_tasks" ->
+                        toast("فعلاً کار فعال و قابل‌پیشنهادی نداری.")
+
+                    taskId == null ->
+                        toast("فعلاً نتوانستم کار مناسبی پیشنهاد بدهم؛ دوباره امتحان کن.")
+
+                    else -> {
+                        val selected = repository.tasks().firstOrNull {
+                            it.id == taskId && it.state == AhramitTaskState.ACTIVE
+                        }
+                        if (selected == null) {
+                            toast("کار پیشنهادی دیگر فعال نیست؛ دوباره درخواست بده.")
+                        } else {
+                            toast("پیشنهاد اهرمیت: ${selected.title}")
+                        }
+                    }
+                }
                 return intent
             }
         }

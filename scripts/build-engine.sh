@@ -79,6 +79,27 @@ cargo test --manifest-path "$src/Cargo.toml" --lib --features c-api
 build_one "aarch64-linux-android" "aarch64-linux-android23-clang" "arm64-v8a"
 build_one "armv7-linux-androideabi" "armv7a-linux-androideabi23-clang" "armeabi-v7a"
 
+
+# Build the independent Ahramit decision engine; TinyASR source stays untouched.
+build_planner_one() {
+    local target="$1" linker="$2" abi="$3"
+    local linker_env
+    linker_env="CARGO_TARGET_$(printf '%s' "$target" | tr '[:lower:]-' '[:upper:]_')_LINKER"
+
+    env "$linker_env=$NDK_BIN/$linker" cargo build \
+        --manifest-path "$root/ai/planner-runner/Cargo.toml" \
+        --release --lib --target "$target"
+
+    mkdir -p "$root/app/src/main/cpp/prebuilt/$abi"
+    cp "$root/ai/planner-runner/target/$target/release/libahramit_planner_runner.a" \
+       "$root/app/src/main/cpp/prebuilt/$abi/libahramit_planner.a"
+
+    echo "Built Ahramit planner for $abi ($target)."
+}
+
+build_planner_one "aarch64-linux-android" "aarch64-linux-android23-clang" "arm64-v8a"
+build_planner_one "armv7-linux-androideabi" "armv7a-linux-androideabi23-clang" "armeabi-v7a"
+
 assets="$root/app/src/full/assets/models"
 mkdir -p "$assets"
 gzip -t "$src/models/en-fa.tzf.gz"

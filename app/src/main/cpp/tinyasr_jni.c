@@ -6,6 +6,7 @@
 #include <string.h>
 #include "tinyasr.h"
 #include "ahramit_parser.h"
+#include "ahramit_planner.h"
 
 #define LOG_TAG "AhramitNative"
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
@@ -168,5 +169,24 @@ Java_ir_ahramit_app_AhramitNative_nativeParseTask(JNIEnv *env, jclass type, jstr
     if (result == NULL) return NULL;
     jstring output = copy_utf8(env, result);
     ahramit_free_string(result);
+    return output;
+}
+
+
+JNIEXPORT jstring JNICALL
+Java_ir_ahramit_app_AhramitNative_nativeRecommend(JNIEnv *env, jclass type, jstring input) {
+    (void)type;
+    if (input == NULL) return NULL;
+
+    const char *text = (*env)->GetStringUTFChars(env, input, NULL);
+    if (text == NULL) return NULL;
+
+    char *result = ahramit_recommend(text);
+    (*env)->ReleaseStringUTFChars(env, input, text);
+
+    if (result == NULL) return NULL;
+
+    jstring output = copy_utf8(env, result);
+    ahramit_planner_free_string(result);
     return output;
 }

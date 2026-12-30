@@ -45,6 +45,9 @@ jobs:
             --dataset ai/benchmark/parser_eval_v2.json \
             --report ai/benchmark/reports/parser-baseline.json
 
+      - name: Run planner Rust unit tests
+        run: cargo test --manifest-path ai/planner-runner/Cargo.toml
+
       - name: Build offline planner evaluator
         run: cargo build --release --manifest-path ai/planner-runner/Cargo.toml
 

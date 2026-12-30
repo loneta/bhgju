@@ -138,7 +138,8 @@ fn score_task(
     let id = task.get("id")?.as_str()?.to_string();
     let title = task.get("title").and_then(Value::as_str).unwrap_or("");
     let description = task.get("description").and_then(Value::as_str).unwrap_or("");
-    let task_concepts = concepts(&format!("{title} {description}"));
+    let category = task.get("categoryName").and_then(Value::as_str).unwrap_or("");
+    let task_concepts = concepts(&format!("{title} {description} {category}"));
 
     let due_day = task.get("dueDayOffset")
         .or_else(|| task.get("dayOffset"))
@@ -243,7 +244,8 @@ pub fn recommend(input: &Value) -> Value {
 
     let interests = profile.get("interests").and_then(Value::as_str).unwrap_or("");
     let experience = profile.get("experience").and_then(Value::as_str).unwrap_or("");
-    let profile_tags = concepts(&format!("{interests} {experience}"));
+    let extra = profile.get("extra").and_then(Value::as_str).unwrap_or("");
+    let profile_tags = concepts(&format!("{interests} {experience} {extra}"));
     let query_tags = concepts(query);
     let low_energy = low_energy_request(query);
 

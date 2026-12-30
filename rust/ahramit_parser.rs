@@ -151,7 +151,13 @@ fn detect_intent(text: &str) -> &'static str {
         "کارهای امروز رو مرتب کن", "کارهای امروز را مرتب کن"
     ]) {
         "plan_today"
-    } else if contains_any(text, &["پیشنهاد یه کار", "پیشنهاد یک کار", "چی کار کنم", "الان چه کار کنم", "یه کار پیشنهاد بده"]) {
+    } else if contains_any(text, &[
+        "پیشنهاد یه کار", "پیشنهاد یک کار", "چی کار کنم", "الان چه کار کنم",
+        "یه کار پیشنهاد بده", "یه کار سبک پیشنهاد بده", "یک کار سبک پیشنهاد بده",
+        "یه کار مرتبط با", "یک کار مرتبط با", "پیشنهاد کار مرتبط با",
+        "الان از بین کارهام چی رو انجام بدم", "از بین کارهام چی رو انجام بدم",
+        "کدوم کار رو انجام بدم", "کدوم کارو انجام بدم"
+    ]) {
         "suggest_now"
     } else {
         "task"
@@ -233,33 +239,90 @@ fn extract_title(text: &str) -> String {
     clean.join(" ").trim_matches(|c: char| c == ',' || c == '،' || c == '.' || c == '!' || c == '؟').trim().to_string()
 }
 
+enum ParsePart {
+    Title(String),
+    Description(String),
+    DayOffset(Option<i32>),
+    Time(Option<u32>, Option<u32>, Option<u32>),
+    Intent(&'static str, String),
+}
+
 fn parse(input: &str) -> Parsed {
+
     let normalized = normalize(input);
-    // Four small, single-purpose extractors run independently. These are
-    // lightweight string operations, not four separate neural models.
-    let (title, description, day_offset, (hour, minute, duration_minutes)) =
+
+    // Four task extractors and one non-task intent processor run concurrently.
+    // The compiler receives each result as soon as its worker finishes.
+    let (title, description, day_offset, time, intent, category_name) =
         std::thread::scope(|scope| {
-            let title_job = scope.spawn(|| extract_title(&normalized));
-            let description_job = scope.spawn(|| extract_description(&normalized).1);
-            let due_job = scope.spawn(|| extract_day_offset(&normalized));
-            let time_job = scope.spawn(|| {
-                let (hour, minute) = extract_clock(&normalized);
-                let duration = extract_duration(&normalized);
-                (hour, minute, duration)
+            let (tx, rx) = std::sync::mpsc::channel();
+            let text = normalized.as_str();
+
+            let sender = tx.clone();
+            let _ = scope.spawn(move || {
+                let _ = sender.send(ParsePart::Title(extract_title(text)));
             });
 
-            let title = title_job.join().unwrap_or_else(|_| normalized.clone());
-            let description = description_job.join().unwrap_or_default();
-            let day_offset = due_job.join().unwrap_or(None);
-            let time = time_job.join().unwrap_or((None, None, None));
-            (title, description, day_offset, time)
+            let sender = tx.clone();
+            let _ = scope.spawn(move || {
+                let _ = sender.send(ParsePart::Description(extract_description(text).1));
+            });
+
+            let sender = tx.clone();
+            let _ = scope.spawn(move || {
+                let _ = sender.send(ParsePart::DayOffset(extract_day_offset(text)));
+            });
+
+            let sender = tx.clone();
+            let _ = scope.spawn(move || {
+                let (hour, minute) = extract_clock(text);
+                let duration = extract_duration(text);
+                let _ = sender.send(ParsePart::Time(hour, minute, duration));
+            });
+
+            let sender = tx.clone();
+            let _ = scope.spawn(move || {
+                let intent = detect_intent(text);
+                let category = if intent == "create_category" {
+                    extract_category_name(text)
+                } else {
+                    String::new()
+                };
+                let _ = sender.send(ParsePart::Intent(intent, category));
+            });
+
+            drop(tx);
+
+            let mut title = String::new();
+            let mut description = String::new();
+            let mut day_offset = None;
+            let mut time = (None, None, None);
+            let mut intent = "task";
+            let mut category_name = String::new();
+
+            for result in rx {
+                match result {
+                    ParsePart::Title(value) => title = value,
+                    ParsePart::Description(value) => description = value,
+                    ParsePart::DayOffset(value) => day_offset = value,
+                    ParsePart::Time(hour, minute, duration) => {
+                        time = (hour, minute, duration);
+                    }
+                    ParsePart::Intent(value, category) => {
+                        intent = value;
+                        category_name = category;
+                    }
+                }
+            }
+
+            (title, description, day_offset, time, intent, category_name)
         });
 
-    // The final single-purpose pass handles non-task requests, then the
-    // compiler combines the four extracted task fields into one result.
-    let intent = detect_intent(&normalized);
+    let (hour, minute, duration_minutes) = time;
+
+    // The compiler combines results in arrival order; intent was parsed concurrently.
     if intent == "create_category" {
-        return Parsed { intent, title: normalized.clone(), category_name: extract_category_name(&normalized), ..Parsed::default() };
+        return Parsed { intent, title: normalized.clone(), category_name, ..Parsed::default() };
     }
     if intent != "task" {
         return Parsed { intent, title: normalized, ..Parsed::default() };
@@ -395,6 +458,14 @@ mod tests {
     fn recognizes_colloquial_today_planning() {
         assert_eq!(parse("امروز برنامه‌مو بچین").intent, "plan_today");
         assert_eq!(parse("کارهای امروز رو مرتب کن").intent, "plan_today");
+    }
+
+
+    #[test]
+    fn detects_contextual_suggestion_requests() {
+        assert_eq!(parse("الان از بین کارهام چی رو انجام بدم").intent, "suggest_now");
+        assert_eq!(parse("یه کار مرتبط با عکاسی پیشنهاد بده").intent, "suggest_now");
+        assert_eq!(parse("انرژی ندارم؛ یه کار سبک پیشنهاد بده").intent, "suggest_now");
     }
 
     #[test]

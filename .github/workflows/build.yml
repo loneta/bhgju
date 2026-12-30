@@ -5,6 +5,8 @@ on:
     paths:
       - 'app/**'
       - 'rust/ahramit_parser.rs'
+      - 'rust/ahramit_planner.rs'
+      - 'ai/planner-runner/**'
       - 'third_party/tinyasr/**'
       - 'scripts/build-engine.sh'
       - 'scripts/check-layout.sh'
