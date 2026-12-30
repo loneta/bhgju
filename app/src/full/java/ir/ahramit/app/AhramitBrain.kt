@@ -107,7 +107,7 @@ internal class AhramitBrain(
                     intent = intentNames[intentIndex],
                     intentConfidence = intentProbabilities[intentIndex],
                     relevance = if (relevanceIndex == 1) "relevant" else "irrelevant",
-                    relevanceConfidence = relevanceProbabilities[relevanceIndex]
+                    relevanceConfidence = relevanceProbabilities[relevanceIndex],
                     relevanceProbability = relevanceProbabilities[1]
                 )
             }
