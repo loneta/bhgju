@@ -29,6 +29,11 @@ jobs:
             rust/ahramit_parser_benchmark.rs \
             -o build/benchmark/ahramit-parser
 
+      - name: Run Rust parser regression tests
+        run: |
+          rustc --edition=2024 --test rust/ahramit_parser_benchmark.rs -o build/benchmark/parser-tests
+          ./build/benchmark/parser-tests
+
       - name: Run Persian parser evaluation
         run: |
           python3 ai/benchmark/run_parser_eval.py \

@@ -145,7 +145,11 @@ fn detect_intent(text: &str) -> &'static str {
         "create_category"
     } else if contains_any(text, &["برنامه ریزی این هفته", "برنامه ریزی هفته", "برنامه این هفته", "کارهای این هفته"]) {
         "plan_week"
-    } else if contains_any(text, &["برنامه ریزی امروز", "برنامه امروز", "کارهای امروز رو بچین", "برنامه امروز من"]) {
+    } else if contains_any(text, &[
+        "برنامه ریزی امروز", "برنامه امروز", "کارهای امروز رو بچین", "برنامه امروز من",
+        "امروز برنامه مو بچین", "امروز برنامه منو بچین",
+        "کارهای امروز رو مرتب کن", "کارهای امروز را مرتب کن"
+    ]) {
         "plan_today"
     } else if contains_any(text, &["پیشنهاد یه کار", "پیشنهاد یک کار", "چی کار کنم", "الان چه کار کنم", "یه کار پیشنهاد بده"]) {
         "suggest_now"
@@ -163,7 +167,7 @@ fn extract_category_name(text: &str) -> String {
     for marker in markers {
         if let Some(index) = text.find(marker) {
             let mut name = text[index + marker.len()..].to_string();
-            for ending in [" را بساز", " رو بساز", " بساز", " ایجاد کن", " ایجاد", " اضافه کن", " اضافه", " درست کن", " بسازش"] {
+            for ending in [" رو ایجاد کن", " را ایجاد کن", " رو اضافه کن", " را اضافه کن", " رو درست کن", " را درست کن", " را بساز", " رو بساز", " بساز", " ایجاد کن", " ایجاد", " اضافه کن", " اضافه", " درست کن", " بسازش", " رو", " را"] {
                 if let Some(end) = name.find(ending) { name.truncate(end); }
             }
             let name = name.trim().trim_matches(|c: char| matches!(c, ',' | '،' | '.' | '!' | '؟' | '"' | '\''));
@@ -180,7 +184,7 @@ fn extract_day_offset(text: &str) -> Option<i32> {
     if contains_any(text, &["پس فردا"]) { Some(2) }
     else if text.contains("فردا") { Some(1) }
     else if text.contains("دیروز") { Some(-1) }
-    else if text.contains("امروز") { Some(0) }
+    else if contains_any(text, &["امروز", "امشب"]) { Some(0) }
     else { None }
 }
 
@@ -189,17 +193,29 @@ fn extract_title(text: &str) -> String {
     let clock_words: Vec<&str> = main_text.split_whitespace().collect();
     let mut without_clock = Vec::new();
     let mut skip_hour = false;
-    for word in clock_words {
+    for (index, word) in clock_words.iter().enumerate() {
         if skip_hour { skip_hour = false; continue; }
-        if word == "ساعت" { skip_hour = true; continue; }
-        without_clock.push(word);
+        if *word == "ساعت" {
+            let previous = index.checked_sub(1).map(|i| clock_words[i]);
+            if previous == Some("یک") || previous == Some("یه") {
+                without_clock.push(*word);
+            } else {
+                skip_hour = true;
+            }
+            continue;
+        }
+        without_clock.push(*word);
     }
     let mut title = without_clock.join(" ");
     let removals = [
-        "پس فردا", "فردا", "دیروز", "امروز", "ساعت", "ربع کم", "نیم کم", "ربع مونده",
-        "نیم مونده", "یک ربع به", "نصف به", "ربع ساعت", "نیم ساعت", "نصف ساعت",
-        "چهل و پنج دقیقه", "چهل وپنج دقیقه", "چهل‌وپنج دقیقه", "45 دقیقه", "یه ساعت", "یک ساعت", "یک ربع", "یه ربع",
-        "صبح", "ظهر", "عصر", "شب", "ربع", "نیم", "نصف", "لطفا", "لطفاً", "حتما", "حتماً", "باید", "یادم نره", "یادم باشه", " و ربع", " و نیم",
+        "پس فردا", "فردا", "دیروز", "امروز", "امشب", "ساعت",
+        "ربع کم", "نیم کم", "ربع مونده", "نیم مونده", "یک ربع به", "نصف به",
+        "ربع ساعت", "نیم ساعت", "نصف ساعت",
+        "چهل و پنج دقیقه", "چهل وپنج دقیقه", "چهل‌وپنج دقیقه", "45 دقیقه",
+        "یه ساعت", "یک ساعت", "یک ربع", "یه ربع",
+        " و ربع", " و نیم",
+        "صبح", "ظهر", "عصر", "شب", "ربع", "نیم", "نصف",
+        "لطفا", "لطفاً", "حتما", "حتماً", "باید", "یادم نره", "یادم باشه",
     ];
     title = remove_phrases(title, &removals);
     let words: Vec<&str> = title.split_whitespace().collect();
@@ -339,6 +355,42 @@ mod tests {
         let unnamed = parse("یه دسته بندی جدید بساز");
         assert_eq!(unnamed.intent, "create_category");
         assert_eq!(unnamed.category_name, "");
+    }
+
+
+    #[test]
+    fn recognizes_tonight_as_today() {
+        let parsed = parse("امشب لباس‌ها رو بشور");
+        assert_eq!(parsed.day_offset, Some(0));
+        assert_eq!(parsed.title, "لباس ها رو بشور");
+    }
+
+    #[test]
+    fn keeps_title_after_one_hour_duration() {
+        let parsed = parse("فردا یک ساعت مطالعه زبان انگلیسی");
+        assert_eq!(parsed.duration_minutes, Some(60));
+        assert_eq!(parsed.title, "مطالعه زبان انگلیسی");
+    }
+
+    #[test]
+    fn removes_conjunction_from_half_past_title() {
+        let parsed = parse("پس‌فردا ساعت ۸ و نیم جلسه با سارا");
+        assert_eq!(parsed.hour, Some(8));
+        assert_eq!(parsed.minute, Some(30));
+        assert_eq!(parsed.title, "جلسه با سارا");
+    }
+
+    #[test]
+    fn removes_colloquial_category_suffix() {
+        let parsed = parse("دسته‌بندی کارهای خونه رو ایجاد کن");
+        assert_eq!(parsed.intent, "create_category");
+        assert_eq!(parsed.category_name, "کارهای خونه");
+    }
+
+    #[test]
+    fn recognizes_colloquial_today_planning() {
+        assert_eq!(parse("امروز برنامه‌مو بچین").intent, "plan_today");
+        assert_eq!(parse("کارهای امروز رو مرتب کن").intent, "plan_today");
     }
 
     #[test]
