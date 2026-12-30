@@ -156,8 +156,6 @@ def main():
             results.append({"name": name, "error": str(e)[:1000]})
             print("FAILED:", str(e)[:500])
 
-        if path.exists():
-            path.unlink()
 
     if not candidates:
         raise RuntimeError("All quantization variants failed.")
@@ -169,6 +167,10 @@ def main():
 
     import shutil
     shutil.copy2(best_path, OUT / "candidate_int8.onnx")
+
+    for _, variant_path in candidates:
+        if variant_path.exists():
+            variant_path.unlink()
 
     report = {
         "schema": "ahramit-e5-quantization-comparison-v1",
