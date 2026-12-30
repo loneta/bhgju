@@ -128,3 +128,7 @@ mic   → AudioRecord 16 kHz PCM16 → float → 100 ms chunks → session_push
 
 The engine wants mono `f32` in `[-1, 1]` at exactly 16 kHz; everything else is
 converted (linear resampler, downmix).
+
+## Android build artifact checksum
+
+The Android build downloads `models/en-fa.tzf.gz` from the pinned upstream TinyASR source and verifies its uncompressed runtime pack against the upstream TinyASR model manifest (`runtime_sha256`: `026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411`). This is distinct from the older Telegram catalogue entry `fa.tzf` (`en-fa`), whose SHA-256 is listed in the table above; do not use that catalogue hash to verify the upstream GitHub model file.

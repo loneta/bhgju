@@ -86,9 +86,9 @@ gzip -t "$src/models/silero_vad.onnx.gz"
 gzip -dc "$src/models/en-fa.tzf.gz" > "$assets/en-fa.tzf"
 gzip -dc "$src/models/silero_vad.onnx.gz" > "$assets/silero_vad.onnx"
 
-# Verify the uncompressed model files against the hashes documented for this
-# pinned engine revision; fail early rather than shipping corrupt model assets.
-echo "9611cbc97a151a205038d7dbb8062d1ad0c7844084706cd4eed804db2305422b  $assets/en-fa.tzf" | sha256sum -c -
+# Verify the uncompressed model files against the upstream TinyASR runtime
+# manifest. The Telegram fa.tzf catalogue hash is for a different distribution.
+echo "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411  $assets/en-fa.tzf" | sha256sum -c -
 echo "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3  $assets/silero_vad.onnx" | sha256sum -c -
 
 # Download the two static Vazirmatn weights at build time. The font binaries
