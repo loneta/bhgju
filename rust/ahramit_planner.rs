@@ -71,7 +71,7 @@ fn boundary_blocks_work(boundaries: &str, now_minute: u32) -> bool {
         // Also understand: «ساعت ۲۲ به بعد کار نکن».
         if words[i] == "ساعت" {
             if let (Some(token), Some("به"), Some("بعد")) =
-                (words.get(i + 1), words.get(i + 2), words.get(i + 3))
+                (words.get(i + 1).copied(), words.get(i + 2).copied(), words.get(i + 3).copied())
             {
                 if let Some(limit) = parse_clock(token) {
                     if now_minute >= limit { return true; }

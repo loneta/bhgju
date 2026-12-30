@@ -2,6 +2,18 @@ name: build-android
 
 on:
   push:
+    paths:
+      - 'app/**'
+      - 'rust/ahramit_parser.rs'
+      - 'third_party/tinyasr/**'
+      - 'scripts/build-engine.sh'
+      - 'scripts/check-layout.sh'
+      - 'build.gradle*'
+      - 'settings.gradle*'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'gradlew.bat'
   workflow_dispatch:
 
 permissions:
