@@ -51,8 +51,29 @@ build_one() {
     echo "Built TinyASR for $abi ($target)."
 }
 
-# Run the small parser tests natively before cross-compiling the engine.
-cargo test --manifest-path "$src/Cargo.toml" --lib
+# TinyASR's AArch64 kernel test appends NEON/i8mm paths only on ARM.
+# Keep `mut` for ARM runners while avoiding a false-positive lint on x86 CI.
+python3 - "$src/src/kernels.rs" <<'PYKERNEL'
+from pathlib import Path
+import sys
+
+kernel_file = Path(sys.argv[1])
+source = kernel_file.read_text(encoding="utf-8")
+old_line = "            let mut paths = vec![Path::Scalar];"
+new_line = '''            #[allow(unused_mut)] // ARM tests append NEON/i8mm paths below.
+            let mut paths = vec![Path::Scalar];'''
+if new_line in source:
+    print("TinyASR kernel lint patch already present.")
+elif old_line in source:
+    kernel_file.write_text(source.replace(old_line, new_line, 1), encoding="utf-8")
+    print("Applied targeted unused_mut allowance for cross-architecture tests.")
+else:
+    raise SystemExit("Expected TinyASR kernel test line was not found; stopping safely.")
+PYKERNEL
+
+# Test the same C-API feature used by the Android engine build. This also
+# makes LangInfo.code0 reachable through ffi.rs, avoiding a false dead_code lint.
+cargo test --manifest-path "$src/Cargo.toml" --lib --features c-api
 
 # ARM64 covers current Android phones. ARMv7 adds older 32-bit-only phones.
 build_one "aarch64-linux-android" "aarch64-linux-android23-clang" "arm64-v8a"
