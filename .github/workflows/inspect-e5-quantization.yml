@@ -1,0 +1,136 @@
+name: inspect-e5-quantization
+
+on:
+  workflow_dispatch:
+    inputs:
+      comparison_run_id:
+        description: "Quantization comparison run ID"
+        required: true
+        default: "52698683584"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ahramit-e5-quantization-comparison
+          path: artifact
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.comparison_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract comparison report
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          root = Path("artifact")
+          source = next(root.rglob("quantization_comparison.json"))
+          report = json.loads(source.read_text(encoding="utf-8"))
+
+          candidate = next(root.rglob("candidate_int8.onnx"))
+          candidate_size = candidate.stat().st_size
+
+          print("===== QUANTIZATION COMPARISON =====")
+          print("FP32 baseline:", report["fp32_baseline"]["accuracy"])
+          print("Dev examples:", report["dev_examples"])
+          print("Best candidate:", report["best_candidate"])
+          print("Candidate accuracy:", report["best_candidate_accuracy"])
+          print("Candidate size MB:", report["best_candidate_size_mb"])
+
+          for item in report["variants"]:
+              print("\nVARIANT:", item["name"])
+              if "error" in item:
+                  print("ERROR:", item["error"])
+                  continue
+              print("Accuracy:", item["accuracy"])
+              print("Intent:", item["intent_accuracy"])
+              print("Relevance:", item["relevance_accuracy"])
+              print("Match FP32:", item["match_with_fp32"])
+              print("Size MB:", item["size_mb"])
+              print("Reduction:", item["reduction_percent"], "%")
+              for mistake in item.get("mistakes", []):
+                  print("MISTAKE:", json.dumps(mistake, ensure_ascii=False))
+
+          result = {
+              "comparison": report,
+              "candidate_file_size_bytes": candidate_size,
+              "candidate_file_size_mb": round(candidate_size / 1048576, 2),
+              "candidate_file": candidate.name
+          }
+
+          out = Path("inspection")
+          out.mkdir(exist_ok=True)
+          (out / "quantization-inspection.json").write_text(
+              json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8"
+          )
+
+          lines = [
+              "# گزارش مقایسه فشرده‌سازی اهرمیت",
+              f"- تعداد نمونه اعتبارسنجی: {report['dev_examples']}",
+              f"- نسخه منتخب: {report['best_candidate']}",
+              f"- دقت نسخه منتخب: {report['best_candidate_accuracy']:.1%}",
+              f"- حجم فایل واقعی نسخه منتخب: {candidate_size / 1048576:.2f} MB",
+              "",
+              "| روش | دقت | تطابق با FP32 | حجم MB | کاهش حجم |",
+              "|---|---:|---:|---:|---:|"
+          ]
+
+          for item in report["variants"]:
+              if "error" in item:
+                  lines.append(f"| {item['name']} | خطا | - | - | - |")
+              else:
+                  lines.append(
+                      f"| {item['name']} | {item['accuracy']:.1%} "
+                      f"| {item['match_with_fp32']:.1%} "
+                      f"| {item['size_mb']:.2f} "
+                      f"| {item['reduction_percent']:.2f}% |"
+                  )
+
+          lines += [
+              "",
+              "## خطاهای نسخه منتخب",
+          ]
+
+          best = next(
+              (x for x in report["variants"]
+               if x.get("name") == report["best_candidate"]),
+              None
+          )
+          if best:
+              for mistake in best.get("mistakes", []):
+                  lines.append(
+                      f"- {mistake['text']} | انتظار: {mistake['expected']} "
+                      f"| پیش‌بینی: {mistake['predicted']}"
+                  )
+              if not best.get("mistakes"):
+                  lines.append("- هیچ خطایی در مجموعه اعتبارسنجی ثبت نشد.")
+
+          lines += [
+              "",
+              "**توجه:** مجموعه اعتبارسنجی فقط یک آزمون کوچک آزمایشی است؛ "
+              "این گزارش به‌تنهایی مجوز انتشار نسخه نهایی نیست."
+          ]
+
+          summary = "\n".join(lines) + "\n"
+          Path("inspection/summary.md").write_text(summary, encoding="utf-8")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write(summary)
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ahramit-e5-quantization-inspection
+          path: inspection/
+          if-no-files-found: error
+          retention-days: 14
