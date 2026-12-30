@@ -912,7 +912,7 @@ class AhramitActivity : Activity() {
     private fun editField(hint: String, value: String): EditText = EditText(this).apply {
         this.hint = hint; setText(value); setTextColor(C_TEXT); setHintTextColor(C_MUTED); textDirection = View.TEXT_DIRECTION_RTL
         textAlignment = View.TEXT_ALIGNMENT_VIEW_START; background = rounded(Color.argb(145, 30, 41, 59), dp(12), Color.argb(100, 148, 163, 184))
-        setPadding(dp(12), dp(6), dp(12), dp(6)); singleLine = false; typeface = regularFont
+        setPadding(dp(12), dp(6), dp(12), dp(6)); setSingleLine(false); typeface = regularFont
     }
     private fun LinearLayout.addField(caption: String, field: EditText) {
         addView(label(caption, 12f, C_MUTED, true), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
