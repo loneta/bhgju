@@ -7,6 +7,7 @@
 #include "tinyasr.h"
 #include "ahramit_parser.h"
 #include "ahramit_planner.h"
+#include "ahramit_tokenizer.h"
 
 #define LOG_TAG "AhramitNative"
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
@@ -189,4 +190,54 @@ Java_ir_ahramit_app_AhramitNative_nativeRecommend(JNIEnv *env, jclass type, jstr
     jstring output = copy_utf8(env, result);
     ahramit_planner_free_string(result);
     return output;
+}
+
+
+JNIEXPORT jlong JNICALL
+Java_ir_ahramit_app_AhramitNative_nativeLoadTokenizer(
+    JNIEnv *env, jclass type, jstring path
+) {
+    (void)type;
+    if (path == NULL) return 0;
+
+    const char *value = (*env)->GetStringUTFChars(env, path, NULL);
+    if (value == NULL) return 0;
+
+    void *handle = ahramit_tokenizer_load(value);
+    (*env)->ReleaseStringUTFChars(env, path, value);
+
+    return (jlong)(intptr_t)handle;
+}
+
+JNIEXPORT jstring JNICALL
+Java_ir_ahramit_app_AhramitNative_nativeTokenizerEncode(
+    JNIEnv *env, jclass type, jlong handle, jstring input
+) {
+    (void)type;
+    if (handle == 0 || input == NULL) return NULL;
+
+    const char *value = (*env)->GetStringUTFChars(env, input, NULL);
+    if (value == NULL) return NULL;
+
+    char *result = ahramit_tokenizer_encode_json(
+        (void *)(intptr_t)handle, value
+    );
+    (*env)->ReleaseStringUTFChars(env, input, value);
+
+    if (result == NULL) return NULL;
+
+    jstring output = copy_utf8(env, result);
+    ahramit_planner_free_string(result);
+    return output;
+}
+
+JNIEXPORT void JNICALL
+Java_ir_ahramit_app_AhramitNative_nativeFreeTokenizer(
+    JNIEnv *env, jclass type, jlong handle
+) {
+    (void)env;
+    (void)type;
+    if (handle != 0) {
+        ahramit_tokenizer_free((void *)(intptr_t)handle);
+    }
 }
