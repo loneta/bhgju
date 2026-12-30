@@ -50,9 +50,9 @@ jobs:
 
       - name: Run offline planner evaluation
         run: |
-          python3 ai/benchmark/run_planner_eval.py \\
-            --runner ai/planner-runner/target/release/ahramit-planner-runner \\
-            --dataset ai/benchmark/planner_eval_v1.json \\
+          python3 ai/benchmark/run_planner_eval.py \
+            --runner ai/planner-runner/target/release/ahramit-planner-runner \
+            --dataset ai/benchmark/planner_eval_v1.json \
             --report ai/benchmark/reports/planner-baseline.json
 
       - uses: actions/upload-artifact@v4
