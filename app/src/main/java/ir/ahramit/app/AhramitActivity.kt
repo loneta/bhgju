@@ -41,7 +41,10 @@ import org.json.JSONObject
 import java.util.Calendar
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sin
@@ -63,6 +66,12 @@ class AhramitActivity : Activity() {
     private val engineExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "ahramit-native-engine").apply { isDaemon = true }
     }
+    private val brainExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "ahramit-neural-brain").apply { isDaemon = true }
+    }
+    @Volatile private var brainEngine: AhramitBrainEngine? = null
+    @Volatile private var brainError: String? = null
+
     private val queuedChunks = AtomicInteger(0)
     @Volatile private var voiceActive = false
     @Volatile private var voiceSession = 0L
@@ -118,6 +127,7 @@ class AhramitActivity : Activity() {
         setContentView(root)
         showVoicePage()
         prepareOfflineModel()
+        prepareBrainModel()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -183,10 +193,46 @@ class AhramitActivity : Activity() {
             }
             ui.post {
                 if (!isFinishing && ::voiceStatus.isInitialized) {
-                    voiceStatus.text = if (modelReady) "آماده‌ام؛ برای صحبت روی گوی بزن" else (modelError ?: "مدل گفتار آماده نیست")
+                    voiceStatus.text = when {
+                        !modelReady -> modelError ?: "مدل گفتار آماده نیست"
+                        brainEngine != null -> "گفتار و مغز هوشمند آماده‌اند؛ برای صحبت روی گوی بزن"
+                        brainError != null -> "گفتار آماده است؛ بارگذاری مغز هوشمند ناموفق بود"
+                        else -> "آماده‌ام؛ برای صحبت روی گوی بزن"
+                    }
                 }
             }
         }, "ahramit-model-setup").start()
+    }
+
+
+    private fun prepareBrainModel() {
+        brainExecutor.execute {
+            try {
+                val loaded = AhramitBrainFactory.load(applicationContext)
+                brainEngine = loaded
+                brainError = null
+
+                if (loaded != null) {
+                    ui.post {
+                        if (!isFinishing && ::voiceStatus.isInitialized && modelReady) {
+                            voiceStatus.text =
+                                "گفتار و مغز هوشمند آماده‌اند؛ برای صحبت روی گوی بزن"
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                brainEngine = null
+                brainError = t.message ?: "خطای بارگذاری مدل هوشمند"
+                android.util.Log.e("AhramitBrain", "E5 initialization failed", t)
+
+                ui.post {
+                    if (!isFinishing && ::voiceStatus.isInitialized && modelReady) {
+                        voiceStatus.text =
+                            "گفتار آماده است؛ مغز هوشمند بارگذاری نشد"
+                    }
+                }
+            }
+        }
     }
 
     private fun toggleVoice() {
@@ -292,32 +338,78 @@ class AhramitActivity : Activity() {
         voiceActive = false
         ui.removeCallbacks(silenceWatcher)
         mic.stop()
+
         val session = voiceSession
-        if (session == 0L) { voiceStatus.text = if (committedText.isNotEmpty()) "گفتار دریافت شد" else "صدایی دریافت نشد"; return }
+        if (session == 0L) {
+            voiceStatus.text = if (committedText.isNotEmpty()) "گفتار دریافت شد" else "صدایی دریافت نشد"
+            return
+        }
+
         voiceStatus.text = "در حال نهایی‌کردن متن…"
+
         engineExecutor.execute {
-            try { consumeSpeechEvents(AhramitNative.nativeSessionFinish(session)) }
-            finally { AhramitNative.nativeSessionFree(session); if (voiceSession == session) voiceSession = 0L }
+            try {
+                consumeSpeechEvents(AhramitNative.nativeSessionFinish(session))
+            } finally {
+                AhramitNative.nativeSessionFree(session)
+                if (voiceSession == session) voiceSession = 0L
+            }
+
             val text = committedText.toString().trim()
+
+            // Schedule neural inference first. The Rust parser continues independently.
+            val brainResult = AtomicReference<AhramitBrainPrediction?>(null)
+            val brainFinished = CountDownLatch(1)
+            val brainScheduled = text.isNotEmpty() && brainEngine != null
+
+            if (brainScheduled) {
+                try {
+                    brainExecutor.execute {
+                        try {
+                            brainResult.set(brainEngine?.predict(text))
+                        } catch (t: Throwable) {
+                            android.util.Log.e("AhramitBrain", "E5 inference failed", t)
+                        } finally {
+                            brainFinished.countDown()
+                        }
+                    }
+                } catch (t: Throwable) {
+                    brainFinished.countDown()
+                }
+            } else {
+                brainFinished.countDown()
+            }
+
+            // Existing Rust parser keeps extracting title, description, date and time.
             val parsedJson = if (text.isNotEmpty()) runCatching {
                 AhramitNative.nativeParseTask(text)
             }.getOrNull() else null
 
+            // Wait off the UI thread; parser and E5 have already worked in parallel.
+            val brainPrediction = if (
+                brainScheduled &&
+                runCatching { brainFinished.await(30, TimeUnit.SECONDS) }.getOrDefault(false)
+            ) brainResult.get() else null
+
+            val finalParsedJson = mergeBrainIntent(parsedJson, brainPrediction)
+
             val isSuggestion = runCatching {
-                JSONObject(parsedJson ?: "{}").optString("intent") == "suggest_now"
+                JSONObject(finalParsedJson ?: "{}").optString("intent") == "suggest_now"
             }.getOrDefault(false)
 
-            // Run planner off the UI thread; all profile/task data remains local.
+            // The existing local planner remains responsible for task selection for now.
             val plannerJson = if (isSuggestion) runCatching {
                 AhramitNative.nativeRecommend(buildPlannerRequest(text).toString())
             }.getOrNull() else null
+
             ui.post {
                 if (!isFinishing && ::voiceStatus.isInitialized) {
                     if (text.isEmpty()) {
                         voiceStatus.text = "گفتاری تشخیص داده نشد؛ دوباره امتحان کن"
                     } else {
-                        val result = applyVoiceIntent(text, parsedJson, plannerJson)
-                        voiceStatus.text = when (result) {
+                        val result = applyVoiceIntent(text, finalParsedJson, plannerJson)
+
+                        val baseStatus = when (result) {
                             "task" -> if (automatic) "کار ثبت شد ✓" else "انجام شد ✓"
                             "plan_today" -> "برنامه امروز آماده نمایش است ✓"
                             "plan_week" -> "برنامه این هفته آماده نمایش است ✓"
@@ -325,10 +417,47 @@ class AhramitActivity : Activity() {
                             "create_category" -> "دسته‌بندی ساخته شد ✓"
                             else -> "گفتار دریافت شد ✓"
                         }
+
+                        val brainStatus = brainPrediction?.let {
+                            val label = when (it.intent) {
+                                "task" -> "ثبت وظیفه"
+                                "create_category" -> "ساخت دسته"
+                                "plan_today" -> "برنامه امروز"
+                                "plan_week" -> "برنامه هفتگی"
+                                "suggest_now" -> "پیشنهاد کار"
+                                else -> it.intent
+                            }
+                            val percent = (it.intentConfidence * 100f).toInt()
+                            val source = if (it.intentConfidence >= 0.60f) {
+                                "استفاده شد"
+                            } else {
+                                "Parser جایگزین شد"
+                            }
+                            " · E5: $label، $percent٪ ($source)"
+                        } ?: if (brainError != null) {
+                            " · مدل E5 آماده نیست"
+                        } else ""
+
+                        voiceStatus.text = baseStatus + brainStatus
                     }
                 }
             }
         }
+    }
+
+    private fun mergeBrainIntent(
+        parserJson: String?,
+        prediction: AhramitBrainPrediction?
+    ): String? {
+        if (prediction == null || prediction.intentConfidence < 0.60f) {
+            return parserJson
+        }
+
+        return runCatching {
+            JSONObject(parserJson ?: "{}")
+                .put("intent", prediction.intent)
+                .toString()
+        }.getOrDefault(parserJson)
     }
 
 private fun buildPlannerRequest(query: String): JSONObject {
@@ -491,6 +620,13 @@ private fun buildPlannerRequest(query: String): JSONObject {
                 if (nativeModels != 0L) { AhramitNative.nativeFree(nativeModels); nativeModels = 0L }
             }
             engineExecutor.shutdown()
+        }
+        if (!brainExecutor.isShutdown) {
+            brainExecutor.execute {
+                runCatching { brainEngine?.close() }
+                brainEngine = null
+            }
+            brainExecutor.shutdown()
         }
         super.onDestroy()
     }

@@ -52,8 +52,17 @@ internal class AhramitBrain(
         check(!closed) { "مدل هوشمند بسته شده است" }
         require(text.isNotBlank()) { "متن ورودی خالی است" }
 
+        val normalizedText = text
+            .replace('ي', 'ی')
+            .replace('ك', 'ک')
+            .trim()
+            .replace(Regex("\\s+"), " ")
+
+        val classifierInput =
+            "وظیفه: تشخیص منظور کاربر\nدرخواست: $normalizedText"
+
         val encodedJson = AhramitNative.nativeTokenizerEncode(
-            tokenizerHandle, text
+            tokenizerHandle, classifierInput
         ) ?: error("توکن‌سازی متن ناموفق بود")
 
         val encoded = JSONObject(encodedJson)
