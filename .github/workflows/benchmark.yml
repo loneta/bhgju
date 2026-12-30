@@ -1,0 +1,43 @@
+name: ahramit-parser-benchmark
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'rust/ahramit_parser.rs'
+      - 'rust/ahramit_parser_benchmark.rs'
+      - 'ai/benchmark/parser_eval_v2.json'
+      - 'ai/benchmark/run_parser_eval.py'
+      - '.github/workflows/benchmark.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  parser-baseline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+
+      - name: Compile standalone parser benchmark
+        run: |
+          mkdir -p build/benchmark
+          rustc --edition=2024 -O \
+            rust/ahramit_parser_benchmark.rs \
+            -o build/benchmark/ahramit-parser
+
+      - name: Run Persian parser evaluation
+        run: |
+          python3 ai/benchmark/run_parser_eval.py \
+            --runner build/benchmark/ahramit-parser \
+            --dataset ai/benchmark/parser_eval_v2.json \
+            --report ai/benchmark/reports/parser-baseline.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ahramit-parser-baseline
+          path: ai/benchmark/reports/parser-baseline.json
+          if-no-files-found: error
