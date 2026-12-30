@@ -48,10 +48,12 @@ pub unsafe extern "C" fn ahramit_tokenizer_load(
         Err(_) => return std::ptr::null_mut(),
     };
 
-    if tokenizer
-        .with_truncation(Some(TruncationParams::new(192)))
-        .is_err()
-    {
+    let truncation = TruncationParams {
+        max_length: 192,
+        ..Default::default()
+    };
+
+    if tokenizer.with_truncation(Some(truncation)).is_err() {
         return std::ptr::null_mut();
     }
 
