@@ -82,13 +82,17 @@ build_one "armv7-linux-androideabi" "armv7a-linux-androideabi23-clang" "armeabi-
 assets="$root/app/src/full/assets/models"
 mkdir -p "$assets"
 gzip -t "$src/models/en-fa.tzf.gz"
+# Verify the SHA-256 of the downloaded GZIP artifact before unpacking it.
+echo "Actual downloaded en-fa.tzf.gz SHA-256:"
+sha256sum "$src/models/en-fa.tzf.gz"
+echo "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411  $src/models/en-fa.tzf.gz" | sha256sum -c -
 gzip -t "$src/models/silero_vad.onnx.gz"
 gzip -dc "$src/models/en-fa.tzf.gz" > "$assets/en-fa.tzf"
+test "$(head -c 3 "$assets/en-fa.tzf")" = "TZF" || { echo "Invalid Persian TZF model header" >&2; exit 1; }
 gzip -dc "$src/models/silero_vad.onnx.gz" > "$assets/silero_vad.onnx"
 
 # Verify the uncompressed model files against the upstream TinyASR runtime
 # manifest. The Telegram fa.tzf catalogue hash is for a different distribution.
-echo "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411  $assets/en-fa.tzf" | sha256sum -c -
 echo "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3  $assets/silero_vad.onnx" | sha256sum -c -
 
 # Download the two static Vazirmatn weights at build time. The font binaries
