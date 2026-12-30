@@ -6,7 +6,7 @@ on:
     paths:
       - 'ai/training/train.jsonl'
       - 'ai/training/dev.jsonl'
-      - 'ai/training/train_mt5.py'
+      - 'ai/training/train_e5.py'
       - '.github/workflows/train-brain.yml'
 
 permissions:
@@ -27,18 +27,18 @@ jobs:
       - name: Install CPU training dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install "transformers==4.57.1" sentencepiece safetensors
+          python -m pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --no-cache-dir "transformers==4.57.1" safetensors sentencepiece
 
-      - name: Train Persian Ahramit brain
+      - name: Train shared Persian E5 encoder
         env:
           TOKENIZERS_PARALLELISM: "false"
           OMP_NUM_THREADS: "4"
-        run: python -B ai/training/train_mt5.py
+        run: python -B ai/training/train_e5.py
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ahramit-mt5-stage0-trained
+          name: ahramit-e5-stage1-trained
           path: ai/training/output/
           if-no-files-found: error
           retention-days: 14
