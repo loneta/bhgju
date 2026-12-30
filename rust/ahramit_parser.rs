@@ -198,7 +198,7 @@ fn extract_title(text: &str) -> String {
         if *word == "ساعت" {
             let previous = index.checked_sub(1).map(|i| clock_words[i]);
             if previous == Some("یک") || previous == Some("یه") {
-                without_clock.push(*word);
+                without_clock.pop();
             } else {
                 skip_hour = true;
             }
@@ -370,6 +370,10 @@ mod tests {
         let parsed = parse("فردا یک ساعت مطالعه زبان انگلیسی");
         assert_eq!(parsed.duration_minutes, Some(60));
         assert_eq!(parsed.title, "مطالعه زبان انگلیسی");
+
+        let colloquial = parse("فردا یه ساعت مطالعه زبان انگلیسی");
+        assert_eq!(colloquial.duration_minutes, Some(60));
+        assert_eq!(colloquial.title, "مطالعه زبان انگلیسی");
     }
 
     #[test]
