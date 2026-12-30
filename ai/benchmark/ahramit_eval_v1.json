@@ -1,0 +1,151 @@
+{
+  "schema": "ahramit-eval-v1",
+  "language": "fa-IR",
+  "categoryCatalog": [
+    {"id":"storage","name":"انبار شهر"},
+    {"id":"gate","name":"دروازه‌ی شهر"},
+    {"id":"study","name":"مطالعه"},
+    {"id":"health","name":"سلامت"},
+    {"id":"shopping","name":"خرید"},
+    {"id":"finance","name":"مالی"},
+    {"id":"home","name":"خانه"},
+    {"id":"work","name":"کار"}
+  ],
+  "cases": [
+    {
+      "id":"task_001",
+      "text":"فردا ساعت ۹ شب با علی تماس بگیر؛ نیم ساعت",
+      "expected":{"intent":"task","task":{"title":"با علی تماس بگیر","description":"","dayOffset":1,"hour":21,"minute":0,"durationMinutes":30,"categoryId":"gate"}}
+    },
+    {
+      "id":"task_002",
+      "text":"پس‌فردا ساعت ۸ و نیم جلسه با سارا",
+      "expected":{"intent":"task","task":{"title":"جلسه با سارا","description":"","dayOffset":2,"hour":8,"minute":30,"durationMinutes":null,"categoryId":"gate"}}
+    },
+    {
+      "id":"task_003",
+      "text":"فردا ساعت ۹ ربع کم با پشتیبانی تماس بگیر",
+      "expected":{"intent":"task","task":{"title":"با پشتیبانی تماس بگیر","description":"","dayOffset":1,"hour":8,"minute":45,"durationMinutes":null,"categoryId":"gate"}}
+    },
+    {
+      "id":"task_004",
+      "text":"امروز یه ربع پیاده‌روی کنم",
+      "expected":{"intent":"task","task":{"title":"پیاده‌روی کنم","description":"","dayOffset":0,"hour":null,"minute":null,"durationMinutes":15,"categoryId":"health"}}
+    },
+    {
+      "id":"task_005",
+      "text":"امروز ۲۰ دقیقه اتاق رو مرتب کنم",
+      "expected":{"intent":"task","task":{"title":"اتاق رو مرتب کنم","description":"","dayOffset":0,"hour":null,"minute":null,"durationMinutes":20,"categoryId":"home"}}
+    },
+    {
+      "id":"task_006",
+      "text":"فردا یک ساعت مطالعه زبان انگلیسی",
+      "expected":{"intent":"task","task":{"title":"مطالعه زبان انگلیسی","description":"","dayOffset":1,"hour":null,"minute":null,"durationMinutes":60,"categoryId":"study"}}
+    },
+    {
+      "id":"task_007",
+      "text":"فردا ساعت ۱۰ با سارا تماس بگیر توضیحات درباره قرارداد",
+      "expected":{"intent":"task","task":{"title":"با سارا تماس بگیر","description":"درباره قرارداد","dayOffset":1,"hour":10,"minute":0,"durationMinutes":null,"categoryId":"gate"}}
+    },
+    {
+      "id":"task_008",
+      "text":"امروز ساعت ۱۴ قبض برق رو پرداخت کنم",
+      "expected":{"intent":"task","task":{"title":"قبض برق رو پرداخت کنم","description":"","dayOffset":0,"hour":14,"minute":0,"durationMinutes":null,"categoryId":"finance"}}
+    },
+    {
+      "id":"task_009",
+      "text":"پس‌فردا ساعت ۶ عصر خرید هفتگی؛ چهل و پنج دقیقه",
+      "expected":{"intent":"task","task":{"title":"خرید هفتگی","description":"","dayOffset":2,"hour":18,"minute":0,"durationMinutes":45,"categoryId":"shopping"}}
+    },
+    {
+      "id":"task_010",
+      "text":"امشب لباس‌ها رو بشور",
+      "expected":{"intent":"task","task":{"title":"لباس‌ها رو بشور","description":"","dayOffset":0,"hour":null,"minute":null,"durationMinutes":null,"categoryId":"home"}}
+    },
+    {
+      "id":"task_011",
+      "text":"فردا ساعت ۰۹:۱۵ جلسه آنلاین تیم",
+      "expected":{"intent":"task","task":{"title":"جلسه آنلاین تیم","description":"","dayOffset":1,"hour":9,"minute":15,"durationMinutes":null,"categoryId":"gate"}}
+    },
+    {
+      "id":"category_001",
+      "text":"یه دسته‌بندی به اسم کتاب و مطالعه بساز",
+      "expected":{"intent":"create_category","categoryName":"کتاب و مطالعه"}
+    },
+    {
+      "id":"category_002",
+      "text":"دسته‌بندی کارهای خونه رو ایجاد کن",
+      "expected":{"intent":"create_category","categoryName":"کارهای خونه"}
+    },
+    {
+      "id":"plan_001",
+      "text":"امروز برنامه‌مو بچین",
+      "expected":{"intent":"plan_today"}
+    },
+    {
+      "id":"plan_002",
+      "text":"کارهای امروز رو مرتب کن",
+      "expected":{"intent":"plan_today"}
+    },
+    {
+      "id":"plan_003",
+      "text":"برنامه این هفته رو برام تنظیم کن",
+      "expected":{"intent":"plan_week"}
+    },
+    {
+      "id":"plan_004",
+      "text":"کارهای این هفته‌ام رو مرور کن",
+      "expected":{"intent":"plan_week"}
+    },
+    {
+      "id":"suggest_001",
+      "text":"الان از بین کارهام چی رو انجام بدم؟",
+      "context":{
+        "now":{"dayOffset":0,"hour":17,"minute":30},
+        "tasks":[
+          {"id":"t1","title":"ارسال گزارش فروش","dayOffset":0,"hasTime":true,"hour":18,"minute":0,"durationMinutes":60,"state":"ACTIVE"},
+          {"id":"t2","title":"مرتب کردن میز","dayOffset":1,"hasTime":false,"durationMinutes":10,"state":"ACTIVE"}
+        ]
+      },
+      "expected":{"intent":"suggest_now","recommendTaskId":"t1"}
+    },
+    {
+      "id":"suggest_002",
+      "text":"یه کار مرتبط با عکاسی پیشنهاد بده",
+      "context":{
+        "profile":{"interests":"عکاسی و تدوین ویدئو","experience":"تولید محتوا"},
+        "now":{"dayOffset":0,"hour":14,"minute":0},
+        "tasks":[
+          {"id":"t1","title":"تمرین زبان انگلیسی","dayOffset":1,"hasTime":false,"durationMinutes":30,"state":"ACTIVE"},
+          {"id":"t2","title":"انتخاب عکس‌های پروژه","dayOffset":0,"hasTime":false,"durationMinutes":40,"state":"ACTIVE"}
+        ]
+      },
+      "expected":{"intent":"suggest_now","recommendTaskId":"t2"}
+    },
+    {
+      "id":"suggest_003",
+      "text":"انرژی ندارم؛ یه کار سبک پیشنهاد بده",
+      "context":{
+        "now":{"dayOffset":0,"hour":18,"minute":0},
+        "tasks":[
+          {"id":"t1","title":"تکمیل ارائه دانشگاه","dayOffset":0,"hasTime":true,"hour":19,"minute":0,"durationMinutes":90,"state":"ACTIVE"},
+          {"id":"t2","title":"مرتب کردن میز کار","dayOffset":0,"hasTime":false,"durationMinutes":10,"state":"ACTIVE"}
+        ]
+      },
+      "expected":{"intent":"suggest_now","recommendTaskId":"t2"}
+    },
+    {
+      "id":"suggest_004",
+      "text":"الان یه کار پیشنهاد بده",
+      "context":{
+        "profile":{"boundaries":"بعد از ساعت ۲۲ کار پیشنهاد نده"},
+        "now":{"dayOffset":0,"hour":22,"minute":30},
+        "tasks":[
+          {"id":"t1","title":"تماس با مشتری","dayOffset":0,"hasTime":true,"hour":23,"minute":0,"durationMinutes":15,"state":"ACTIVE"},
+          {"id":"t2","title":"مطالعه آزاد","dayOffset":1,"hasTime":true,"hour":10,"minute":0,"durationMinutes":20,"state":"ACTIVE"}
+        ]
+      },
+      "expected":{"intent":"suggest_now","recommendTaskId":null,"reason":"profile_boundary"}
+    }
+  ]
+}

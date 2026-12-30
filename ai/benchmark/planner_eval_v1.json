@@ -1,0 +1,159 @@
+{
+  "schema": "ahramit-planner-eval-v1",
+  "language": "fa-IR",
+  "contextFields": [
+    "profile",
+    "now",
+    "tasks"
+  ],
+  "cases": [
+    {
+      "id": "suggest_001",
+      "text": "الان از بین کارهام چی رو انجام بدم؟",
+      "context": {
+        "now": {
+          "dayOffset": 0,
+          "hour": 17,
+          "minute": 30
+        },
+        "tasks": [
+          {
+            "id": "t1",
+            "title": "ارسال گزارش فروش",
+            "dayOffset": 0,
+            "hasTime": true,
+            "hour": 18,
+            "minute": 0,
+            "durationMinutes": 60,
+            "state": "ACTIVE"
+          },
+          {
+            "id": "t2",
+            "title": "مرتب کردن میز",
+            "dayOffset": 1,
+            "hasTime": false,
+            "durationMinutes": 10,
+            "state": "ACTIVE"
+          }
+        ]
+      },
+      "expected": {
+        "intent": "suggest_now",
+        "recommendTaskId": "t1"
+      }
+    },
+    {
+      "id": "suggest_002",
+      "text": "یه کار مرتبط با عکاسی پیشنهاد بده",
+      "context": {
+        "profile": {
+          "interests": "عکاسی و تدوین ویدئو",
+          "experience": "تولید محتوا"
+        },
+        "now": {
+          "dayOffset": 0,
+          "hour": 14,
+          "minute": 0
+        },
+        "tasks": [
+          {
+            "id": "t1",
+            "title": "تمرین زبان انگلیسی",
+            "dayOffset": 1,
+            "hasTime": false,
+            "durationMinutes": 30,
+            "state": "ACTIVE"
+          },
+          {
+            "id": "t2",
+            "title": "انتخاب عکس‌های پروژه",
+            "dayOffset": 0,
+            "hasTime": false,
+            "durationMinutes": 40,
+            "state": "ACTIVE"
+          }
+        ]
+      },
+      "expected": {
+        "intent": "suggest_now",
+        "recommendTaskId": "t2"
+      }
+    },
+    {
+      "id": "suggest_003",
+      "text": "انرژی ندارم؛ یه کار سبک پیشنهاد بده",
+      "context": {
+        "now": {
+          "dayOffset": 0,
+          "hour": 18,
+          "minute": 0
+        },
+        "tasks": [
+          {
+            "id": "t1",
+            "title": "تکمیل ارائه دانشگاه",
+            "dayOffset": 0,
+            "hasTime": true,
+            "hour": 19,
+            "minute": 0,
+            "durationMinutes": 90,
+            "state": "ACTIVE"
+          },
+          {
+            "id": "t2",
+            "title": "مرتب کردن میز کار",
+            "dayOffset": 0,
+            "hasTime": false,
+            "durationMinutes": 10,
+            "state": "ACTIVE"
+          }
+        ]
+      },
+      "expected": {
+        "intent": "suggest_now",
+        "recommendTaskId": "t2"
+      }
+    },
+    {
+      "id": "suggest_004",
+      "text": "الان یه کار پیشنهاد بده",
+      "context": {
+        "profile": {
+          "boundaries": "بعد از ساعت ۲۲ کار پیشنهاد نده"
+        },
+        "now": {
+          "dayOffset": 0,
+          "hour": 22,
+          "minute": 30
+        },
+        "tasks": [
+          {
+            "id": "t1",
+            "title": "تماس با مشتری",
+            "dayOffset": 0,
+            "hasTime": true,
+            "hour": 23,
+            "minute": 0,
+            "durationMinutes": 15,
+            "state": "ACTIVE"
+          },
+          {
+            "id": "t2",
+            "title": "مطالعه آزاد",
+            "dayOffset": 1,
+            "hasTime": true,
+            "hour": 10,
+            "minute": 0,
+            "durationMinutes": 20,
+            "state": "ACTIVE"
+          }
+        ]
+      },
+      "expected": {
+        "intent": "suggest_now",
+        "recommendTaskId": null,
+        "reason": "profile_boundary"
+      }
+    }
+  ]
+}
