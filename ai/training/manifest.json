@@ -1,0 +1,34 @@
+{
+  "schema": "ahramit-nlu-training-v1",
+  "base_model": "alphaedge-ai/mmBERT-small-fas-16384",
+  "labels": {
+    "intent_task": 0,
+    "intent_create_category": 1,
+    "intent_plan_today": 2,
+    "intent_plan_week": 3,
+    "intent_suggest_now": 4,
+    "rank_irrelevant": 5,
+    "rank_relevant": 6
+  },
+  "train_examples": 160,
+  "dev_examples": 20,
+  "train_distribution": {
+    "0": 24,
+    "1": 21,
+    "2": 22,
+    "3": 24,
+    "4": 21,
+    "6": 24,
+    "5": 24
+  },
+  "dev_distribution": {
+    "0": 2,
+    "1": 2,
+    "2": 2,
+    "3": 2,
+    "4": 2,
+    "6": 5,
+    "5": 5
+  },
+  "evaluation_files_are_separate": true
+}

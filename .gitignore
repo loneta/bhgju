@@ -22,3 +22,6 @@ app/src/main/assets/fonts/*.ttf
 
 # Generated Rust static archives are rebuilt for each ABI in GitHub Actions.
 app/src/main/cpp/prebuilt/*/libtinyasr.a
+
+# Generated ML artifacts
+ai/training/output/
