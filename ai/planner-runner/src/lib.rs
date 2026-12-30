@@ -4,7 +4,8 @@ mod planner;
 pub use planner::{recommend, recommend_json};
 
 use std::ffi::{CStr, CString};
-use std::os::raw::c_char;
+use std::os::raw::{c_char, c_void};
+use tokenizers::{Tokenizer, TruncationParams};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ahramit_recommend(input: *const c_char) -> *mut c_char {
