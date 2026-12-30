@@ -71,7 +71,7 @@ jobs:
         run: bash scripts/check-layout.sh
 
       - name: Build Ahramit APK
-        run: gradle assembleFullDebug --no-daemon
+        run: gradle assembleFullDebug assembleCoreDebug --no-daemon
 
       - name: Enforce 100 MB per-APK target
         shell: bash
