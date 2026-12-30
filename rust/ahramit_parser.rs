@@ -252,6 +252,7 @@ fn parse(input: &str) -> Parsed {
         intent,
         title: if title.is_empty() { normalized } else { title },
         description,
+        category_name: String::new(),
         day_offset,
         hour,
         minute,
