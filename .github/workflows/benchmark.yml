@@ -5,6 +5,10 @@ on:
   push:
     paths:
       - 'rust/ahramit_parser.rs'
+      - 'rust/ahramit_planner.rs'
+      - 'ai/planner-runner/**'
+      - 'ai/benchmark/planner_eval_v1.json'
+      - 'ai/benchmark/run_planner_eval.py'
       - 'rust/ahramit_parser_benchmark.rs'
       - 'ai/benchmark/parser_eval_v2.json'
       - 'ai/benchmark/run_parser_eval.py'
@@ -41,8 +45,18 @@ jobs:
             --dataset ai/benchmark/parser_eval_v2.json \
             --report ai/benchmark/reports/parser-baseline.json
 
+      - name: Build offline planner evaluator
+        run: cargo build --release --manifest-path ai/planner-runner/Cargo.toml
+
+      - name: Run offline planner evaluation
+        run: |
+          python3 ai/benchmark/run_planner_eval.py \\
+            --runner ai/planner-runner/target/release/ahramit-planner-runner \\
+            --dataset ai/benchmark/planner_eval_v1.json \\
+            --report ai/benchmark/reports/planner-baseline.json
+
       - uses: actions/upload-artifact@v4
         with:
-          name: ahramit-parser-baseline
-          path: ai/benchmark/reports/parser-baseline.json
+          name: ahramit-evaluation-reports
+          path: ai/benchmark/reports/*.json
           if-no-files-found: error
