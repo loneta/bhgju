@@ -382,7 +382,11 @@ class AhramitActivity : Activity() {
 
             // Existing Rust parser keeps extracting title, description, date and time.
             val parsedJson = if (text.isNotEmpty()) runCatching {
-                AhramitNative.nativeParseTask(text)
+                val currentWeekday = (
+                    PersianCalendar.calendar().get(Calendar.DAY_OF_WEEK) -
+                        Calendar.SATURDAY + 7
+                ) % 7
+                AhramitNative.nativeParseTasks(text, currentWeekday)
             }.getOrNull() else null
 
             // Wait off the UI thread; parser and E5 have already worked in parallel.
@@ -583,26 +587,70 @@ private fun buildPlannerRequest(query: String): JSONObject {
                 return intent
             }
         }
-        val title = parsed.optString("title", "").trim().ifBlank { originalText }
-        val description = parsed.optString("description", "")
-        val dayOffset = if (parsed.isNull("dayOffset")) 0 else parsed.optInt("dayOffset", 0).coerceIn(-7, 365)
-        val dueAt = PersianCalendar.dayOffset(dayOffset).let { dayStart ->
-            val hour = if (parsed.isNull("hour")) null else parsed.optInt("hour", 0).coerceIn(0, 23)
-            val minute = if (parsed.isNull("minute")) 0 else parsed.optInt("minute", 0).coerceIn(0, 59)
-            if (hour == null) dayStart else PersianCalendar.calendar(dayStart).apply {
-                set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
+        val taskArray = parsed.optJSONArray("tasks")
+        if (taskArray != null) {
+            val savedTitles = mutableListOf<String>()
+            for (index in 0 until taskArray.length()) {
+                val item = taskArray.optJSONObject(index) ?: continue
+                val savedTitle = saveParsedTask(item, "")
+                if (savedTitle.isNotBlank()) savedTitles += savedTitle
+            }
+
+            if (savedTitles.isEmpty()) {
+                val fallbackTitle = saveParsedTask(parsed, originalText)
+                toast("«$fallbackTitle» ثبت شد ✓")
+            } else if (savedTitles.size == 1) {
+                toast("«${savedTitles.first()}» ثبت شد ✓")
+            } else {
+                toast("${PersianCalendar.fa(savedTitles.size)} کار مستقل ثبت شد ✓")
+            }
+            return "task"
         }
-        val hasTime = !parsed.isNull("hour")
-        val duration = if (parsed.isNull("durationMinutes")) null else parsed.optInt("durationMinutes").coerceIn(1, 1440)
-        repository.saveTask(AhramitTask(
-            id = UUID.randomUUID().toString(), title = title, description = description,
-            dueAtMillis = dueAt, hasTime = hasTime, durationMinutes = duration,
-            categoryId = autoCategory(title), state = AhramitTaskState.ACTIVE,
-            createdAtMillis = System.currentTimeMillis()
-        ))
+
+        val title = saveParsedTask(parsed, originalText)
         toast("«$title» ثبت شد ✓")
         return "task"
+    }
+
+    private fun saveParsedTask(parsed: JSONObject, fallbackTitle: String): String {
+        val title = parsed.optString("title", "").trim().ifBlank { fallbackTitle }.trim()
+        if (title.isBlank()) return ""
+
+        val description = parsed.optString("description", "")
+        val dayOffset = if (parsed.isNull("dayOffset")) 0 else
+            parsed.optInt("dayOffset", 0).coerceIn(-7, 365)
+
+        val dueAt = PersianCalendar.dayOffset(dayOffset).let { dayStart ->
+            val hour = if (parsed.isNull("hour")) null else
+                parsed.optInt("hour", 0).coerceIn(0, 23)
+            val minute = if (parsed.isNull("minute")) 0 else
+                parsed.optInt("minute", 0).coerceIn(0, 59)
+
+            if (hour == null) dayStart else PersianCalendar.calendar(dayStart).apply {
+                set(Calendar.HOUR_OF_DAY, hour)
+                set(Calendar.MINUTE, minute)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }
+
+        val hasTime = !parsed.isNull("hour")
+        val duration = if (parsed.isNull("durationMinutes")) null else
+            parsed.optInt("durationMinutes").coerceIn(1, 1440)
+
+        repository.saveTask(AhramitTask(
+            id = UUID.randomUUID().toString(),
+            title = title,
+            description = description,
+            dueAtMillis = dueAt,
+            hasTime = hasTime,
+            durationMinutes = duration,
+            categoryId = autoCategory(title),
+            state = AhramitTaskState.ACTIVE,
+            createdAtMillis = System.currentTimeMillis()
+        ))
+
+        return title
     }
 
     override fun onDestroy() {

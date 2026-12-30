@@ -15,6 +15,7 @@ internal class AhramitNative private constructor() {
         @JvmStatic external fun nativeSessionFinish(session: Long): String?
         @JvmStatic external fun nativeSessionFree(session: Long)
         @JvmStatic external fun nativeParseTask(input: String): String?
+        @JvmStatic external fun nativeParseTasks(input: String, currentWeekday: Int): String?
         @JvmStatic external fun nativeRecommend(input: String): String?
         @JvmStatic external fun nativeLoadTokenizer(path: String): Long
         @JvmStatic external fun nativeTokenizerEncode(handle: Long, input: String): String?

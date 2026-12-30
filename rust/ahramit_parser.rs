@@ -221,6 +221,11 @@ fn extract_title(text: &str) -> String {
         "یه ساعت", "یک ساعت", "یک ربع", "یه ربع",
         " و ربع", " و نیم",
         "صبح", "ظهر", "عصر", "شب", "ربع", "نیم", "نصف",
+        "برای پنجشنبه", "برای چهارشنبه", "برای سه شنبه", "برای دوشنبه",
+        "برای یکشنبه", "برای شنبه", "برای جمعه",
+        "روز پنجشنبه", "روز چهارشنبه", "روز سه شنبه", "روز دوشنبه",
+        "روز یکشنبه", "روز شنبه", "روز جمعه",
+        "پنجشنبه", "چهارشنبه", "سه شنبه", "دوشنبه", "یکشنبه", "شنبه", "جمعه",
         "لطفا", "لطفاً", "حتما", "حتماً", "باید", "یادم نره", "یادم باشه",
     ];
     title = remove_phrases(title, &removals);
@@ -339,6 +344,143 @@ fn parse(input: &str) -> Parsed {
     }
 }
 
+
+// Persian weekday markers: Saturday=0 ... Friday=6.
+fn weekday_markers(text: &str) -> Vec<(usize, i32)> {
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    let mut markers = Vec::new();
+    let mut i = 0;
+
+    while i < tokens.len() {
+        let clean = tokens[i].trim_matches(|c: char|
+            matches!(c, ',' | '،' | '.' | '!' | '؟' | ':' | ';' | '؛' | '«' | '»' | '(' | ')')
+        );
+
+        let (weekday, consumed) = if clean == "سه"
+            && tokens.get(i + 1).map(|s| s.trim_matches(|c: char|
+                matches!(c, ',' | '،' | '.' | '!' | '؟' | ':' | ';' | '؛' | '«' | '»' | '(' | ')')
+            )) == Some("شنبه") {
+                (Some(3), 2)
+        } else {
+            let day = match clean {
+                "شنبه" => Some(0),
+                "یکشنبه" => Some(1),
+                "دوشنبه" => Some(2),
+                "چهارشنبه" => Some(4),
+                "پنجشنبه" => Some(5),
+                "جمعه" => Some(6),
+                _ => None,
+            };
+            (day, 1)
+        };
+
+        if let Some(day) = weekday {
+            let start = if i > 0 {
+                let previous = tokens[i - 1].trim_matches(|c: char|
+                    matches!(c, ',' | '،' | '.' | '!' | '؟' | ':' | ';' | '؛')
+                );
+                if previous == "برای" || previous == "روز" { i - 1 } else { i }
+            } else {
+                i
+            };
+            markers.push((start, day));
+            i += consumed;
+        } else {
+            i += 1;
+        }
+    }
+
+    markers
+}
+
+// Each task segment gets its own five parallel extractors and final compiler.
+fn parse_weekday_tasks(input: &str, current_weekday: i32) -> Vec<Parsed> {
+    let normalized = normalize(input);
+    if detect_intent(&normalized) != "task" {
+        return Vec::new();
+    }
+
+    let tokens: Vec<&str> = normalized.split_whitespace().collect();
+    let markers = weekday_markers(&normalized);
+
+    if markers.is_empty() {
+        return vec![parse(&normalized)];
+    }
+
+    let current = current_weekday.clamp(0, 6);
+    let mut segments: Vec<(String, i32)> = Vec::new();
+
+    for (index, (start, weekday)) in markers.iter().enumerate() {
+        let end = markers.get(index + 1)
+            .map(|marker| marker.0)
+            .unwrap_or(tokens.len());
+
+        if *start >= end || end > tokens.len() {
+            continue;
+        }
+
+        let segment = tokens[*start..end].join(" ");
+        if segment.trim().is_empty() {
+            continue;
+        }
+
+        let offset = (*weekday - current).rem_euclid(7);
+        segments.push((segment, offset));
+    }
+
+    if segments.is_empty() {
+        return vec![parse(&normalized)];
+    }
+
+    // Run each task independently; each parse() also runs its field extractors
+    // and non-task intent processor concurrently.
+    let count = segments.len();
+    std::thread::scope(|scope| {
+        let (tx, rx) = std::sync::mpsc::channel();
+
+        for (index, (segment, offset)) in segments.into_iter().enumerate() {
+            let sender = tx.clone();
+            let _ = scope.spawn(move || {
+                let mut result = parse(&segment);
+                result.day_offset = Some(offset);
+                let _ = sender.send((index, result));
+            });
+        }
+
+        drop(tx);
+        let mut ordered: Vec<Option<Parsed>> =
+            (0..count).map(|_| None).collect();
+
+        for (index, result) in rx {
+            if index < ordered.len() {
+                ordered[index] = Some(result);
+            }
+        }
+
+        ordered.into_iter().flatten().collect()
+    })
+}
+
+fn to_tasks_json(input: &str, current_weekday: i32) -> String {
+    let overall = parse(input);
+    let mut root = to_json(overall);
+
+    if root.pop() != Some('}') {
+        return String::from("{\"intent\":\"task\",\"tasks\":[]}");
+    }
+
+    let tasks = parse_weekday_tasks(input, current_weekday);
+    let encoded = tasks.into_iter()
+        .map(to_json)
+        .collect::<Vec<_>>()
+        .join(",");
+
+    root.push_str(",\"tasks\":[");
+    root.push_str(&encoded);
+    root.push_str("]}");
+    root
+}
+
 fn json_escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     for ch in value.chars() {
@@ -369,6 +511,20 @@ pub unsafe extern "C" fn ahramit_parse_task(input: *const c_char) -> *mut c_char
     CString::new(to_json(parse(&text))).map(CString::into_raw).unwrap_or(std::ptr::null_mut())
 }
 
+
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ahramit_parse_tasks(
+    input: *const c_char,
+    current_weekday: i32
+) -> *mut c_char {
+    if input.is_null() { return std::ptr::null_mut(); }
+    let text = unsafe { CStr::from_ptr(input) }.to_string_lossy();
+    CString::new(to_tasks_json(&text, current_weekday))
+        .map(CString::into_raw)
+        .unwrap_or(std::ptr::null_mut())
+}
+
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ahramit_free_string(value: *mut c_char) {
@@ -378,6 +534,44 @@ pub unsafe extern "C" fn ahramit_free_string(value: *mut c_char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn splits_multiple_weekday_tasks_and_assigns_independent_dates() {
+        // Thursday=5, Saturday=0, Monday=2.
+        let tasks = parse_weekday_tasks(
+            "شنبه نوشتن کارگاه های کار اول، دوشنبه نوشتن کدها",
+            5
+        );
+
+        assert_eq!(tasks.len(), 2);
+        assert_eq!(tasks[0].title, "نوشتن کارگاه های کار اول");
+        assert_eq!(tasks[1].title, "نوشتن کدها");
+        assert_eq!(tasks[0].day_offset, Some(2));
+        assert_eq!(tasks[1].day_offset, Some(4));
+    }
+
+    #[test]
+    fn supports_three_part_weekday_names() {
+        let tasks = parse_weekday_tasks(
+            "سه شنبه مطالعه زبان، پنجشنبه نوشتن گزارش",
+            0
+        );
+
+        assert_eq!(tasks.len(), 2);
+        assert_eq!(tasks[0].title, "مطالعه زبان");
+        assert_eq!(tasks[1].title, "نوشتن گزارش");
+        assert_eq!(tasks[0].day_offset, Some(3));
+        assert_eq!(tasks[1].day_offset, Some(5));
+    }
+
+    #[test]
+    fn keeps_single_task_when_no_weekday_is_present() {
+        let tasks = parse_weekday_tasks("فردا مطالعه زبان", 0);
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].title, "مطالعه زبان");
+        assert_eq!(tasks[0].day_offset, Some(1));
+    }
 
     #[test]
     fn parses_persian_date_time_duration() {
