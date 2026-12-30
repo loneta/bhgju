@@ -1,0 +1,97 @@
+name: inspect-e5-onnx-export
+
+on:
+  workflow_dispatch:
+    inputs:
+      export_run_id:
+        description: "ONNX export run ID"
+        required: true
+        default: "52696453265"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ahramit-e5-onnx-int8-experiment
+          path: artifact
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.export_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Inspect ONNX results
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          root = Path("artifact")
+          p = next(root.rglob("onnx_export_report.json"))
+          r = json.loads(p.read_text(encoding="utf-8"))
+
+          print("===== E5 ONNX COMPRESSION REPORT =====")
+          print("PyTorch accuracy:", r["pytorch"]["accuracy"])
+          print("FP32 accuracy:", r["onnx_fp32"]["accuracy"])
+          print("INT8 accuracy:", r["onnx_int8"]["accuracy"])
+          print("PyTorch to FP32 match:", r["fp32_prediction_match_with_pytorch"])
+          print("FP32 to INT8 match:", r["int8_prediction_match_with_fp32"])
+
+          print("FP32 MB:", round(r["file_sizes_bytes"]["fp32"] / 1048576, 2))
+          print("INT8 MB:", round(r["file_sizes_bytes"]["int8"] / 1048576, 2))
+          print("Size reduction:", r["size_reduction_percent"], "%")
+          print("FP32 max logit differences:", r["fp32_max_logit_difference"])
+          print("Dev examples:", r["dev_examples"])
+
+          files = []
+          for pattern in ("*.onnx", "tokenizer/*"):
+              for f in root.rglob(pattern):
+                  if f.is_file():
+                      files.append({
+                          "file": str(f.relative_to(root)),
+                          "size_bytes": f.stat().st_size
+                      })
+
+          result = {
+              "export_report": r,
+              "artifact_files": files
+          }
+
+          Path("inspection").mkdir(exist_ok=True)
+          Path("inspection/onnx-inspection.json").write_text(
+              json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8"
+          )
+
+          summary = [
+              "# گزارش فشرده‌سازی E5",
+              f"- دقت PyTorch: {r['pytorch']['accuracy']:.1%}",
+              f"- دقت ONNX FP32: {r['onnx_fp32']['accuracy']:.1%}",
+              f"- دقت ONNX INT8: {r['onnx_int8']['accuracy']:.1%}",
+              f"- تطابق INT8 با FP32: {r['int8_prediction_match_with_fp32']:.1%}",
+              f"- حجم FP32: {r['file_sizes_bytes']['fp32']/1048576:.2f} MB",
+              f"- حجم INT8: {r['file_sizes_bytes']['int8']/1048576:.2f} MB",
+              f"- کاهش حجم: {r['size_reduction_percent']}%"
+          ]
+
+          Path("inspection/summary.md").write_text(
+              "\n".join(summary) + "\n",
+              encoding="utf-8"
+          )
+
+          with open(Path(__import__("os").environ["GITHUB_STEP_SUMMARY"]), "a") as f:
+              f.write("\n".join(summary) + "\n")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ahramit-e5-onnx-inspection
+          path: inspection/
+          if-no-files-found: error
+          retention-days: 14
