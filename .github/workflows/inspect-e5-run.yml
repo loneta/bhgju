@@ -1,0 +1,94 @@
+name: inspect-e5-training-report
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download previous training artifact on GitHub
+        uses: actions/download-artifact@v4
+        with:
+          name: ahramit-e5-stage1-trained
+          path: artifact
+          repository: ${{ github.repository }}
+          run-id: 52681227696
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Inspect model mistakes
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import os
+
+          report_path = next(Path("artifact").rglob("training_report.json"))
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+
+          rows = [
+              json.loads(x)
+              for x in Path("ai/training/dev.jsonl").read_text(encoding="utf-8").splitlines()
+              if x.strip()
+          ]
+
+          metrics = report["dev_metrics"]
+          mistakes = []
+
+          print("BEST EPOCH:", report["best_epoch"])
+          print("TRAIN ACCURACY:", report["train_metrics"]["accuracy"])
+          print("DEV ACCURACY:", metrics["accuracy"])
+          print("INTENT:", metrics["intent"])
+          print("RELEVANCE:", metrics["relevance"])
+
+          for i, prediction in enumerate(metrics["predictions"]):
+              if not prediction["correct"]:
+                  item = {
+                      "text": rows[i]["text"],
+                      "expected": prediction["expected"],
+                      "predicted": prediction["predicted"],
+                      "kind": prediction["kind"]
+                  }
+                  mistakes.append(item)
+                  print("\nMISTAKE:", json.dumps(item, ensure_ascii=False))
+
+          Path("inspection").mkdir(exist_ok=True)
+          Path("inspection/e5-mistakes.json").write_text(
+              json.dumps({
+                  "accuracy": metrics["accuracy"],
+                  "mistake_count": len(mistakes),
+                  "mistakes": mistakes
+              }, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8"
+          )
+
+          summary = [
+              "# گزارش بررسی مغز E5",
+              f"- دقت اعتبارسنجی: {metrics['accuracy']:.1%}",
+              f"- تعداد خطاها: {len(mistakes)}",
+              "",
+              "## نمونه‌های اشتباه"
+          ]
+
+          for item in mistakes:
+              summary += [
+                  f"- متن: {item['text']}",
+                  f"  - انتظار: {item['expected']}",
+                  f"  - پیش‌بینی: {item['predicted']}"
+              ]
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("\n".join(summary) + "\n")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ahramit-e5-mistake-report
+          path: inspection/e5-mistakes.json
+          if-no-files-found: error
