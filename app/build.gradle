@@ -82,3 +82,8 @@ android {
         }
     }
 }
+
+dependencies {
+    // Full offline Persian neural brain.
+    fullImplementation 'com.microsoft.onnxruntime:onnxruntime-android:1.32.0'
+}
