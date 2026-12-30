@@ -1,0 +1,49 @@
+name: ahramit-e5-quantization-comparison
+
+on:
+  workflow_dispatch:
+    inputs:
+      export_run_id:
+        description: "Successful ONNX export run ID"
+        required: true
+        default: "52696453265"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --no-cache-dir "transformers==4.57.1" sentencepiece "onnx==1.17.0" "onnxruntime==1.20.1" numpy
+
+      - name: Download FP32 ONNX artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ahramit-e5-onnx-int8-experiment
+          path: artifact
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.export_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compare quantization variants
+        run: python -B ai/training/compare_e5_quantization.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ahramit-e5-quantization-comparison
+          path: ai/training/quantization-comparison/
+          if-no-files-found: error
+          retention-days: 14
