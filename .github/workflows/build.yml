@@ -19,6 +19,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -49,6 +50,22 @@ jobs:
 
       - name: Build offline speech engine and Persian model pack
         run: bash scripts/build-engine.sh
+
+      - name: Download trained offline E5 brain model
+        uses: actions/download-artifact@v4
+        with:
+          name: ahramit-e5-android-model
+          path: app/src/full/assets/models/e5
+          repository: ${{ github.repository }}
+          run-id: 52701914082
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify offline E5 brain model pack
+        run: |
+          test -s app/src/full/assets/models/e5/ahramit_e5_multitask.onnx
+          test -s app/src/full/assets/models/e5/tokenizer.json
+          test -s app/src/full/assets/models/e5/model_manifest.json
+          echo "Offline E5 model pack is present."
 
       - name: Check layouts
         run: bash scripts/check-layout.sh
